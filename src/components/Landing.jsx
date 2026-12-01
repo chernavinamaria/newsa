@@ -7,6 +7,7 @@ import { programs } from './Products';
 import { reviews } from './Reviews';
 import { clients } from './Clients';
 import { submitLead } from '../config';
+import { goal } from '../attribution';
 import Honeypot, { trapValue } from './Honeypot';
 import { LANDING_NAV, RELATED_LINKS, SITE_URL } from '../seo/pages';
 
@@ -93,9 +94,6 @@ export default function Landing({ page }) {
   const scrollTo = (id) => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' });
   const findProduct = (payId) => programs.find((p) => p.payId === payId);
 
-  const goal = (name, params) => {
-    if (typeof window.ym === 'function') window.ym(110314327, 'reachGoal', name, params);
-  };
 
   const run = (action) => {
     if (!action) return;

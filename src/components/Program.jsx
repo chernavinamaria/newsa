@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import Footer from './Footer';
 import { submitLead, PROGRAM_CHECKOUT } from '../config';
+import { goal } from '../attribution';
 import Honeypot, { trapValue } from './Honeypot';
 import evgeniaImg from '../assets/Evgenia.jpg';
 import ekaterinaImg from '../assets/Ekaterina.jpg';
@@ -293,9 +294,7 @@ export default function Program() {
         notes: `Лист ожидания (даты уточняются). Выбранный тариф: ${form.tariff}`
       });
       // Цель в Яндекс.Метрике: заявка с лендинга программы (создать цель program-lead в счётчике)
-      if (typeof window.ym === 'function') {
-        window.ym(110314327, 'reachGoal', 'program-lead', { tariff: form.tariff });
-      }
+      goal('program-lead', { tariff: form.tariff });
       setStatus('sent');
       setForm({ name: '', contact: '', tariff: form.tariff });
     } catch {

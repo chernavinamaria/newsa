@@ -103,11 +103,26 @@ export function cameFrom() {
   }
 }
 
-// Событие в Google Analytics (заявка, начало оплаты, оплата).
+// Номер счётчика Яндекс Метрики. Тот же номер стоит в index.html (код счётчика).
+export const METRIKA_ID = 114799156;
+
+// Цель в Яндекс Метрике. Цели с такими названиями должны быть созданы в счётчике
+// (тип «JavaScript-событие»), иначе Метрика их не покажет.
+export function goal(name, params) {
+  try {
+    if (typeof window !== 'undefined' && typeof window.ym === 'function') window.ym(METRIKA_ID, 'reachGoal', name, params);
+  } catch {
+    // аналитика не должна ломать форму
+  }
+}
+
+// Событие сразу в обе системы (заявка, начало оплаты, оплата):
+// в Google Analytics и одноимённая цель в Метрике.
 export function track(name, params) {
   try {
     if (typeof window !== 'undefined' && typeof window.gtag === 'function') window.gtag('event', name, params || {});
   } catch {
     // аналитика не должна ломать форму
   }
+  goal(name);
 }
