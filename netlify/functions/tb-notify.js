@@ -61,7 +61,7 @@ export const handler = async (event) => {
     connectLambda(event);
     store = getStore('sa-payments');
     info = await store.get(String(n.OrderId), { type: 'json' });
-    if (info) data = { Name: info.name, Email: info.email, Phone: info.phone, Product: info.product };
+    if (info) data = { Name: info.name, Email: info.email, Phone: info.phone, Product: info.product, Came: info.came };
   } catch (e) {
     console.error('Blob lookup failed:', e.message);
   }
@@ -91,6 +91,7 @@ export const handler = async (event) => {
           data.Email && `<b>Email:</b> ${escapeHtml(data.Email)}`,
           data.Phone && `<b>Телефон:</b> ${escapeHtml(data.Phone)}`,
           n.Pan && `<b>Карта:</b> ${escapeHtml(n.Pan)}`,
+          data.Came && `<b>Пришёл с:</b> ${escapeHtml(data.Came)}`,
           amountMismatch && `⚠️ <b>Сумма не совпадает с ценой продукта (${info.amount / 100} ₽). Проверь платёж в кабинете банка.</b>`,
           ``,
           isSelfServe
@@ -109,7 +110,10 @@ export const handler = async (event) => {
           // CRM принимает contact = ТОЛЬКО чистый email/телефон; карту и телефон кладём в заметки
           contact: data.Email || '',
           source: `${data.Product ? data.Product + ' · ' : ''}${n.OrderId} · ${amountRub} ₽`,
-          notes: [data.Phone && `тел: ${data.Phone}`, n.Pan && `карта: ${n.Pan}`].filter(Boolean).join(', ')
+          notes: [
+            data.Came && `Из: ${data.Came}`,
+            [data.Phone && `тел: ${data.Phone}`, n.Pan && `карта: ${n.Pan}`].filter(Boolean).join(', ')
+          ].filter(Boolean).join(' | ')
         }),
         redirect: 'follow'
       }),

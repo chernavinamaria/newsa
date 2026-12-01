@@ -2,6 +2,10 @@ import { StrictMode } from 'react'
 import { createRoot, hydrateRoot } from 'react-dom/client'
 import './index.css'
 import App, { normalizePath } from './App.jsx'
+import { captureSource } from './attribution'
+
+// Запоминаем, откуда пришёл посетитель (поиск, ссылка, метка utm), до первой отрисовки
+captureSource()
 
 const container = document.getElementById('root')
 const app = (

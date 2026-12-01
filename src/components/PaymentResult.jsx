@@ -1,11 +1,30 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { motion } from 'framer-motion';
+import { track } from '../attribution';
 import { CheckCircle2, XCircle, ArrowLeft } from 'lucide-react';
 
 export default function PaymentResult({ ok }) {
   const params = new URLSearchParams(window.location.search);
   const orderId = params.get('OrderId');
   const amount = params.get('Amount');
+
+  // Отмечаем покупку в Google Analytics: один раз на заказ, даже если страницу обновят
+  useEffect(() => {
+    if (!ok) return;
+    try {
+      const saved = JSON.parse(sessionStorage.getItem('sa_pay') || 'null');
+      if (!saved) return;
+      sessionStorage.removeItem('sa_pay');
+      track('purchase', {
+        transaction_id: orderId || saved.orderId,
+        currency: 'RUB',
+        value: amount && !isNaN(Number(amount)) ? Number(amount) / 100 : saved.value,
+        items: [saved.item]
+      });
+    } catch {
+      // аналитика не должна мешать странице
+    }
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <div className="min-h-screen bg-brand-dark flex items-center justify-center p-6">

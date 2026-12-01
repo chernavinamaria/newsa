@@ -43,6 +43,8 @@ export const handler = async (event) => {
   const name = clean(payload.name, 100);
   const email = clean(payload.email, 100);
   const phone = clean(payload.phone, 30);
+  // Откуда человек пришёл на сайт (поиск, ссылка, метка utm): определяет сайт, src/attribution.js
+  const came = clean(payload.came, 140);
   const product = Object.prototype.hasOwnProperty.call(CATALOG, productId) ? CATALOG[productId] : null;
   if (!product) return json(event, 400, { error: 'Unknown product' });
   if (!isEmail(email)) return json(event, 400, { error: 'Invalid email' });
@@ -63,7 +65,7 @@ export const handler = async (event) => {
   try {
     connectLambda(event);
     const store = getStore('sa-payments');
-    await store.setJSON(orderId, { name, email, phone, product: product.title, amount: product.amount });
+    await store.setJSON(orderId, { name, email, phone, product: product.title, amount: product.amount, came });
   } catch (e) {
     console.error('Blob store failed (payment continues):', e.message);
   }
@@ -139,6 +141,7 @@ export const handler = async (event) => {
         name && `<b>Имя:</b> ${escapeHtml(name)}`,
         `<b>Email:</b> ${escapeHtml(email)}`,
         phone && `<b>Телефон:</b> ${escapeHtml(phone)}`,
+        came && `<b>Пришёл с:</b> ${escapeHtml(came)}`,
         `<b>Заказ:</b> <code>${orderId}</code>`
       ].filter(Boolean).join('\n')
     ),
@@ -153,7 +156,7 @@ export const handler = async (event) => {
         // ВАЖНО: CRM принимает contact = ТОЛЬКО чистый email или телефон (не "email / телефон")
         contact: email,
         source: `${product.title} · ${product.amount / 100} ₽ · ${orderId}`,
-        notes: phone ? `тел: ${phone}` : ''
+        notes: [came && `Из: ${came}`, phone && `тел: ${phone}`].filter(Boolean).join(' | ')
       }),
       redirect: 'follow'
     })

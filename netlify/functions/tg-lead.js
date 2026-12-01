@@ -29,6 +29,8 @@ export const handler = async (event) => {
   const contact = clean(payload.email || payload.contact, 254);
   const path = clean(payload.path || payload.source, 100);
   const notes = clean(payload.notes, 300);
+  // Откуда человек пришёл на сайт (поиск, ссылка, метка utm): определяет сайт, src/attribution.js
+  const came = clean(payload.came, 140);
   const results = payload.results
     ? clean(typeof payload.results === 'string' ? payload.results : JSON.stringify(payload.results), 600)
     : '';
@@ -47,7 +49,8 @@ export const handler = async (event) => {
   const fields = [
     name && `<b>Имя:</b> ${escapeHtml(name)}`,
     contact && `<b>Контакт:</b> ${escapeHtml(contact)}`,
-    path && `<b>Откуда:</b> ${escapeHtml(path)}`,
+    path && `<b>Форма:</b> ${escapeHtml(path)}`,
+    came && `<b>Пришёл с:</b> ${escapeHtml(came)}`,
     notes && `<b>Заметка:</b> ${escapeHtml(notes)}`,
     results && `<b>Результаты теста:</b> <code>${escapeHtml(results)}</code>`
   ].filter(Boolean);

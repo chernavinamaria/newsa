@@ -3,6 +3,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { X, Lock, Loader2, CreditCard, MessageCircle, Clock } from 'lucide-react';
 import { BACKEND_URL, PAYMENTS_ENABLED } from '../config';
 import Honeypot, { trapValue } from './Honeypot';
+import { cameFrom, track } from '../attribution';
 
 export default function PaymentModal({ isOpen, onClose, product, onCloseAll }) {
   const [name, setName] = useState('');
@@ -34,14 +35,19 @@ export default function PaymentModal({ isOpen, onClose, product, onCloseAll }) {
     }
     setLoading(true);
     setError('');
+    const value = Number(String(product.price || '').replace(/\D/g, '')) || 0;
+    const item = { item_id: product.payId, item_name: product.title, price: value, quantity: 1 };
+    track('begin_checkout', { currency: 'RUB', value, items: [item] });
     try {
       const resp = await fetch(`${BACKEND_URL}/tb-init`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ productId: product.payId, name: name.trim(), email: email.trim(), phone: phone.trim() })
+        body: JSON.stringify({ productId: product.payId, name: name.trim(), email: email.trim(), phone: phone.trim(), came: cameFrom() })
       });
       const data = await resp.json();
       if (data.ok && data.paymentUrl) {
+        // Что покупают: понадобится странице «Оплата прошла», чтобы отметить покупку в аналитике
+        try { sessionStorage.setItem('sa_pay', JSON.stringify({ orderId: data.orderId, value, item })); } catch { /* не критично */ }
         window.location.href = data.paymentUrl;
         return;
       }

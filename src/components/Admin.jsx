@@ -16,6 +16,12 @@ const STATUS_COLORS = {
 
 const STORAGE_KEY = 'sa_admin_password';
 
+// Сайт пишет в начало заметок, откуда пришёл человек: «Из: Поиск Google, вход /gallup-test | …»
+// (src/attribution.js). В списке заявок показываем это отдельной строкой.
+const CAME_RE = /(?:^|\| )Из: ([^|]+?)\s*(?:\||$)/;
+const cameOf = (notes) => (String(notes || '').match(CAME_RE) || [])[1] || '';
+const restOf = (notes) => String(notes || '').replace(/(^|\| )Из: [^|]+?\s*(\| |$)/, '$1').replace(/\s*\|\s*$/, '').trim();
+
 // Все запросы к CRM идут через POST: пароль в теле запроса, а не в адресной строке
 function api(action, params = {}) {
   return apiPost({ type: action, ...params });
@@ -339,7 +345,8 @@ export default function Admin() {
                 </div>
                 <div className="text-xs text-gray-400 md:text-right">
                   {l.Источник && <div className="italic truncate">{l.Источник}</div>}
-                  {l.Заметки && <div className="italic text-gray-500 truncate max-w-xs">💬 {String(l.Заметки).substring(0, 40)}{String(l.Заметки).length > 40 ? '…' : ''}</div>}
+                  {cameOf(l.Заметки) && <div className="font-bold text-brand-dark/70 truncate max-w-xs" title="Откуда человек пришёл на сайт">↪ {cameOf(l.Заметки)}</div>}
+                  {restOf(l.Заметки) && <div className="italic text-gray-500 truncate max-w-xs">💬 {restOf(l.Заметки).substring(0, 40)}{restOf(l.Заметки).length > 40 ? '…' : ''}</div>}
                 </div>
               </div>
             </div>
