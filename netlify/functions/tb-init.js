@@ -4,6 +4,7 @@
 import { createHash, randomBytes } from 'crypto';
 import { connectLambda, getStore } from '@netlify/blobs';
 import { precheck, parseBody, json, clean, isEmail, escapeHtml, tooMany, trapped } from '../lib/guard.js';
+import { tbPost } from '../lib/tbank.js';
 
 const SITE_URL = 'https://www.strengthsacademy.ru';
 const BACKEND_URL = 'https://sa-api-backend.netlify.app/.netlify/functions';
@@ -108,19 +109,22 @@ export const handler = async (event) => {
 
   let tb;
   try {
-    const resp = await fetch('https://securepay.tbank.ru/v2/Init', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body)
-    });
-    tb = await resp.json();
+    // Через tbPost, а не fetch: у банка сертификат Минцифры, см. netlify/lib/tbank.js
+    tb = await tbPost('Init', body);
   } catch (e) {
     console.error('TB Init unreachable:', e.message);
+    // Банк недоступен: владелец должен узнать об этом сразу, а не от клиента
+    await notifyTelegram(
+      `⚠️ <b>Оплата на сайте не работает</b>\n\nКлиент нажал «Перейти к оплате» (${escapeHtml(product.title)}), но банк не ответил: <code>${escapeHtml(e.message).slice(0, 200)}</code>`
+    ).catch(() => {});
     return json(event, 502, { error: 'Банк временно недоступен. Попробуйте позже.' });
   }
 
   if (!tb.Success || !tb.PaymentURL) {
     console.error('TB Init failed:', JSON.stringify(tb));
+    await notifyTelegram(
+      `⚠️ <b>Оплата на сайте не работает</b>\n\nКлиент нажал «Перейти к оплате» (${escapeHtml(product.title)}), но банк отклонил запрос: <code>${escapeHtml(`${tb.ErrorCode || ''} ${tb.Message || ''} ${tb.Details || ''}`.trim()).slice(0, 200)}</code>`
+    ).catch(() => {});
     return json(event, 502, { error: 'Не удалось создать платёж. Попробуйте позже или напишите нам.' });
   }
 
