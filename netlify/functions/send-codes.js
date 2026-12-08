@@ -121,9 +121,8 @@ function buildCodesHtml(name, codeList, deadline) {
           <td style="padding:32px;">
             <p style="margin:0 0 16px 0; font-size:16px; line-height:1.6;">${greeting}</p>
             <p style="margin:0 0 20px 0; font-size:15px; color:#374151; line-height:1.7;">
-              Приглашаем вас пройти тестирование <b>CliftonStrengths от Gallup</b> — онлайн-инструмент, который помогает определить, понять и максимально использовать свои сильные стороны. ${codeList.length > 1 ? 'Ваши коды доступа' : 'Ваш код доступа'}:
+              Приглашаем вас пройти тестирование <b>CliftonStrengths от Gallup</b> — онлайн-инструмент, который помогает определить, понять и максимально использовать свои сильные стороны. Ниже инструкция, код доступа вы найдёте в шаге 2.
             </p>
-            ${codesBlock}
             ${deadlineBlock}
 
             <div style="background:#f5f7f8; border-radius:16px; padding:20px 24px; margin:0 0 14px 0;">
@@ -142,7 +141,12 @@ function buildCodesHtml(name, codeList, deadline) {
               <ul style="margin:0; padding-left:20px; font-size:14px; line-height:1.9; color:#374151;">
                 <li>В верхнем левом углу откройте <b>Меню</b> (три горизонтальные чёрточки)</li>
                 <li>Нажмите <b>«Активировать код доступа»</b> (Redeem Access Code)</li>
-                <li>Скопируйте код из этого письма, вставьте и нажмите <b>«Продолжить»</b></li>
+                <li>Скопируйте ${codeList.length > 1 ? 'коды доступа' : 'код доступа'}, вставьте и нажмите <b>«Продолжить»</b>. ${codeList.length > 1 ? 'Ваши коды' : 'Ваш код'}:</li>
+              </ul>
+              <!-- Код стоит здесь, после шагов регистрации: в том месте, где он нужен человеку -->
+              <div style="margin:12px 0 4px 0;">${codesBlock}
+              </div>
+              <ul style="margin:0; padding-left:20px; font-size:14px; line-height:1.9; color:#374151;">
                 <li>Пройдите тест: 177 вопросов, на каждый даётся 20 секунд — отвечайте первое, что приходит в голову, тест меряет естественные реакции</li>
               </ul>
             </div>
