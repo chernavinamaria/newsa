@@ -27,6 +27,8 @@ export const handler = async (event) => {
   const password = typeof payload.password === 'string' ? payload.password.slice(0, 200) : '';
   const email = clean(payload.email, 254);
   const name = clean(payload.name, 100);
+  // Срок прохождения указывают только для корпоративных участников (вкладка B2B в админке).
+  // Из карточки обычной оплаты он не передаётся, и в письме покупателю его нет.
   const deadline = clean(payload.deadline, 60);
 
   if (!password) return json(event, 403, { error: 'Неверный пароль админки' });
@@ -121,7 +123,7 @@ function buildCodesHtml(name, codeList, deadline) {
           <td style="padding:32px;">
             <p style="margin:0 0 16px 0; font-size:16px; line-height:1.6;">${greeting}</p>
             <p style="margin:0 0 20px 0; font-size:15px; color:#374151; line-height:1.7;">
-              Приглашаем вас пройти тестирование <b>CliftonStrengths от Gallup</b> — онлайн-инструмент, который помогает определить, понять и максимально использовать свои сильные стороны. Ниже инструкция, код доступа вы найдёте в шаге 2.
+              Приглашаем вас пройти тестирование <b>CliftonStrengths от Gallup</b> — онлайн-инструмент, который помогает определить, понять и максимально использовать свои сильные стороны. Ниже инструкция, ${codeList.length > 1 ? 'коды доступа' : 'код доступа'} вы найдёте в конце письма.
             </p>
             ${deadlineBlock}
 
@@ -141,12 +143,7 @@ function buildCodesHtml(name, codeList, deadline) {
               <ul style="margin:0; padding-left:20px; font-size:14px; line-height:1.9; color:#374151;">
                 <li>В верхнем левом углу откройте <b>Меню</b> (три горизонтальные чёрточки)</li>
                 <li>Нажмите <b>«Активировать код доступа»</b> (Redeem Access Code)</li>
-                <li>Скопируйте ${codeList.length > 1 ? 'коды доступа' : 'код доступа'}, вставьте и нажмите <b>«Продолжить»</b>. ${codeList.length > 1 ? 'Ваши коды' : 'Ваш код'}:</li>
-              </ul>
-              <!-- Код стоит здесь, после шагов регистрации: в том месте, где он нужен человеку -->
-              <div style="margin:12px 0 4px 0;">${codesBlock}
-              </div>
-              <ul style="margin:0; padding-left:20px; font-size:14px; line-height:1.9; color:#374151;">
+                <li>Скопируйте ${codeList.length > 1 ? 'код доступа (коды стоят в конце этого письма)' : 'код доступа (он стоит в конце этого письма)'}, вставьте и нажмите <b>«Продолжить»</b></li>
                 <li>Пройдите тест: 177 вопросов, на каждый даётся 20 секунд — отвечайте первое, что приходит в голову, тест меряет естественные реакции</li>
               </ul>
             </div>
@@ -157,6 +154,11 @@ function buildCodesHtml(name, codeList, deadline) {
                 <li>Через ~10 минут после завершения отчёт появится в личном кабинете Gallup</li>
                 <li>Его можно скачать на компьютер (PDF) — он понадобится для работы с коучем</li>
               </ul>
+            </div>
+
+            <!-- Код стоит в самом конце, после всех шагов: так решила команда 08.12.2026 -->
+            <p style="margin:0 0 10px 0; font-size:15px; font-weight:900; color:#004452;">${codeList.length > 1 ? 'Ваши коды доступа' : 'Ваш код доступа'}:</p>
+            <div style="margin:0 0 20px 0;">${codesBlock}
             </div>
 
             <p style="margin:0; font-size:14px; color:#374151; line-height:1.7;">
