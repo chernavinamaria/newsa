@@ -22,6 +22,44 @@ const CAME_RE = /(?:^|\| )Из: ([^|]+?)\s*(?:\||$)/;
 const cameOf = (notes) => (String(notes || '').match(CAME_RE) || [])[1] || '';
 const restOf = (notes) => String(notes || '').replace(/(^|\| )Из: [^|]+?\s*(\| |$)/, '$1').replace(/\s*\|\s*$/, '').trim();
 
+// Что это за строка CRM и что с ней надо сделать.
+// Оплаты приходят с сервера двумя типами: «payment_init» (человек нажал «Перейти к оплате»)
+// и «payment_success» (банк подтвердил оплату). В источнике у них лежит
+// «Продукт · номер заказа · сумма». Отправка кодов оставляет в заметках «Коды отправлены …».
+const ORDER_RE = /SA-\d+-[a-z0-9]+/i;
+const WORD_TEST_RE = /(^|[^а-яёa-z])(тест|test)([^а-яёa-z]|$)/i;
+
+function describe(l, paidOrders) {
+  const type = String(l.Тип || '');
+  const src = String(l.Источник || '');
+  const notes = String(l.Заметки || '');
+  const order = (src.match(ORDER_RE) || [])[0] || '';
+  const isPaid = type === 'payment_success';
+  const isStarted = type === 'payment_init';
+  const product = isPaid || isStarted ? src.split(' · ')[0].trim() : '';
+  const amount = Number(((src.match(/([\d\s]+)\s*₽/) || [])[1] || '').replace(/\s/g, '')) || 0;
+  // Проверочные платежи команды в список дел не попадают
+  const trial = (isPaid || isStarted) && (WORD_TEST_RE.test(String(l.Имя || '')) || /Тестовый платёж/i.test(product));
+  const codesSentAt = (notes.match(/Коды отправлены\s+([\d.]+)/) || [])[1] || '';
+  const codesSent = /Коды отправлены/.test(notes);
+  const needsCodes = /Старт/i.test(product); // только «Старт» продаётся с кодом Gallup
+
+  let kind = 'lead';
+  if (isPaid) kind = 'paid';
+  else if (isStarted) kind = paidOrders.has(order) ? 'paid-duplicate' : 'unfinished';
+  else if (/тест метапрограмм/i.test(type)) kind = 'freetest';
+
+  let todo = '';
+  if (kind === 'paid' && !trial) {
+    if (needsCodes && !codesSent) todo = 'code';
+    else if (!needsCodes && (l.Статус || 'Новая') === 'Новая') todo = 'call';
+  }
+  return { kind, product, amount, order, trial, needsCodes, codesSent, codesSentAt, todo };
+}
+
+const KIND_LABEL = { paid: 'Оплачено', unfinished: 'Не завершил оплату', freetest: 'Бесплатный тест' };
+const money = (n) => (n ? `${String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ' ')} ₽` : '');
+
 // Все запросы к CRM идут через POST: пароль в теле запроса, а не в адресной строке
 function api(action, params = {}) {
   return apiPost({ type: action, ...params });
@@ -47,7 +85,7 @@ export default function Admin() {
   const [stats, setStats] = useState(null);
   const [search, setSearch] = useState('');
   const [filterStatus, setFilterStatus] = useState('all');
-  const [filterType, setFilterType] = useState('all');
+  const [tab, setTab] = useState('all'); // all | pay | lead | freetest
   const [selected, setSelected] = useState(null);
   const [editingField, setEditingField] = useState(null);
   const [editValue, setEditValue] = useState('');
@@ -99,7 +137,10 @@ export default function Admin() {
       const stamp = new Date().toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
       const note = `${selected.Заметки ? selected.Заметки + ' | ' : ''}Коды отправлены ${stamp} → ${codesEmail.trim()}`;
       await apiPost({ type: 'admin_edit', password, row: selected._row, field: 'Заметки', value: note });
-      setSelected({ ...selected, Заметки: note });
+      // У оплаченного теста после отправки кода дело сделано: закрываем строку, чтобы она не висела «новой»
+      const done = selected.Тип === 'payment_success' && (selected.Статус || 'Новая') === 'Новая';
+      if (done) await apiPost({ type: 'admin_edit', password, row: selected._row, field: 'Статус', value: 'Закрыто' });
+      setSelected({ ...selected, Заметки: note, ...(done ? { Статус: 'Закрыто' } : {}) });
       loadLeads();
     } catch {
       setCodesStatus('error');
@@ -163,10 +204,33 @@ export default function Admin() {
     loadStats();
   };
 
+  // Каждой строке приписываем, что это (оплата, заявка, бесплатный тест) и что с ней делать.
+  // Строка «начал оплату» прячется, если по тому же заказу уже есть «оплачено».
+  const paidOrders = useMemo(() => new Set(
+    leads.filter(l => l.Тип === 'payment_success').map(l => (String(l.Источник || '').match(ORDER_RE) || [])[0]).filter(Boolean)
+  ), [leads]);
+  const rows = useMemo(
+    () => leads.map(l => ({ ...l, _d: describe(l, paidOrders) })).filter(l => l._d.kind !== 'paid-duplicate'),
+    [leads, paidOrders]
+  );
+  // Для открытой карточки считаем заново: её заметки и статус меняются сразу, до перезагрузки списка
+  const sd = useMemo(() => (selected ? describe(selected, paidOrders) : null), [selected, paidOrders]);
+
+  const todoCodes = useMemo(() => rows.filter(l => l._d.todo === 'code'), [rows]);
+  const todoCalls = useMemo(() => rows.filter(l => l._d.todo === 'call'), [rows]);
+  const counts = useMemo(() => ({
+    all: rows.length,
+    pay: rows.filter(l => l._d.kind === 'paid' || l._d.kind === 'unfinished').length,
+    lead: rows.filter(l => l._d.kind === 'lead').length,
+    freetest: rows.filter(l => l._d.kind === 'freetest').length
+  }), [rows]);
+
   const filtered = useMemo(() => {
-    return leads.filter(l => {
+    return rows.filter(l => {
       if (filterStatus !== 'all' && l.Статус !== filterStatus) return false;
-      if (filterType !== 'all' && l.Тип !== filterType) return false;
+      if (tab === 'pay' && l._d.kind !== 'paid' && l._d.kind !== 'unfinished') return false;
+      if (tab === 'lead' && l._d.kind !== 'lead') return false;
+      if (tab === 'freetest' && l._d.kind !== 'freetest') return false;
       if (search) {
         const s = search.toLowerCase();
         return String(l.Имя || '').toLowerCase().includes(s)
@@ -176,12 +240,13 @@ export default function Admin() {
       }
       return true;
     });
-  }, [leads, filterStatus, filterType, search]);
+  }, [rows, filterStatus, tab, search]);
 
-  const uniqueTypes = useMemo(() => {
-    const set = new Set(leads.map(l => l.Тип).filter(Boolean));
-    return Array.from(set);
-  }, [leads]);
+  // Открыть карточку сразу на отправке кода
+  const openForCodes = (l) => {
+    setSelected(l);
+    openCodesPanel(l);
+  };
 
   if (!loggedIn) {
     return (
@@ -286,6 +351,73 @@ export default function Admin() {
           </div>
         )}
 
+        {/* Что нужно сделать: оплаты, которые ждут действия */}
+        <div className="bg-white rounded-2xl p-4 md:p-5 mb-4 border-2 border-brand-yellow">
+          <div className="text-[10px] font-black uppercase tracking-[0.3em] text-brand-accent mb-3">Что нужно сделать</div>
+          {todoCodes.length === 0 && todoCalls.length === 0 ? (
+            <div className="text-sm text-gray-500 font-medium">Оплат, которые ждут вашего действия, сейчас нет.</div>
+          ) : (
+            <div className="space-y-4">
+              {todoCodes.length > 0 && (
+                <div>
+                  <div className="font-black text-brand-dark mb-2">Оплатили тест и ждут код: {todoCodes.length}</div>
+                  <div className="space-y-2">
+                    {todoCodes.map(l => (
+                      <div key={l._row} className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4 bg-brand-light rounded-xl p-3">
+                        <div className="flex-grow min-w-0">
+                          <div className="font-black text-brand-dark truncate">{l.Имя || '—'}</div>
+                          <div className="text-xs text-gray-500 break-words sm:truncate">{l.Контакт || '—'} · {l._d.product} · {money(l._d.amount)} · {l.Дата || ''}</div>
+                        </div>
+                        <button
+                          onClick={() => openForCodes(l)}
+                          className="shrink-0 flex items-center justify-center gap-2 px-4 py-2.5 bg-brand-dark hover:bg-brand-accent text-white rounded-xl font-black uppercase tracking-widest text-[11px] transition-colors"
+                        >
+                          <KeyRound size={13} /> Отправить код
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+              {todoCalls.length > 0 && (
+                <div>
+                  <div className="font-black text-brand-dark mb-2">Оплатили консультацию, нужно связаться и согласовать время: {todoCalls.length}</div>
+                  <div className="space-y-2">
+                    {todoCalls.map(l => (
+                      <div key={l._row} className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4 bg-brand-light rounded-xl p-3">
+                        <div className="flex-grow min-w-0">
+                          <div className="font-black text-brand-dark truncate">{l.Имя || '—'}</div>
+                          <div className="text-xs text-gray-500 break-words sm:truncate">{l.Контакт || '—'} · {l._d.product} · {money(l._d.amount)} · {l.Дата || ''}</div>
+                        </div>
+                        <button
+                          onClick={() => { setSelected(l); setCodesOpen(false); }}
+                          className="shrink-0 px-4 py-2.5 bg-white hover:bg-gray-100 text-brand-dark rounded-xl font-black uppercase tracking-widest text-[11px] transition-colors"
+                        >
+                          Открыть
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                  <div className="text-[11px] text-gray-400 mt-2">Когда свяжетесь, поменяйте статус в карточке с «Новая» на «В работе», и строка отсюда уйдёт.</div>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* Что показывать в списке */}
+        <div className="flex flex-wrap gap-2 mb-3">
+          {[['all', 'Все'], ['pay', 'Оплаты'], ['lead', 'Заявки'], ['freetest', 'Бесплатный тест']].map(([id, label]) => (
+            <button
+              key={id}
+              onClick={() => setTab(id)}
+              className={`px-4 py-2 rounded-full text-xs font-black uppercase tracking-widest transition-colors ${tab === id ? 'bg-brand-dark text-white' : 'bg-white text-brand-dark/60 hover:text-brand-dark'}`}
+            >
+              {label} <span className="opacity-60">{counts[id]}</span>
+            </button>
+          ))}
+        </div>
+
         {/* Filters */}
         <div className="bg-white rounded-2xl p-4 mb-4 flex flex-col md:flex-row gap-3">
           <div className="flex-grow relative">
@@ -304,14 +436,6 @@ export default function Admin() {
           >
             <option value="all">Все статусы</option>
             {STATUSES.map(s => <option key={s} value={s}>{s}</option>)}
-          </select>
-          <select
-            value={filterType}
-            onChange={e => setFilterType(e.target.value)}
-            className="bg-brand-light border-2 border-transparent focus:border-brand-yellow rounded-xl px-4 py-3 text-sm font-bold text-brand-dark focus:outline-none"
-          >
-            <option value="all">Все типы</option>
-            {uniqueTypes.map(t => <option key={t} value={t}>{t}</option>)}
           </select>
         </div>
 
@@ -334,7 +458,19 @@ export default function Admin() {
                     <span className={`px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-widest ${STATUS_COLORS[l.Статус] || 'bg-gray-200 text-gray-600'}`}>
                       {l.Статус || '—'}
                     </span>
-                    <span className="text-[10px] font-black uppercase tracking-widest text-brand-dark/50">{l.Тип || '—'}</span>
+                    {l._d.kind === 'paid' ? (
+                      <span className="px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-widest bg-brand-green text-brand-dark">
+                        Оплачено{l._d.amount ? ` ${money(l._d.amount)}` : ''}
+                      </span>
+                    ) : l._d.kind === 'unfinished' ? (
+                      <span className="px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-widest bg-gray-200 text-gray-600">Не завершил оплату</span>
+                    ) : (
+                      <span className="text-[10px] font-black uppercase tracking-widest text-brand-dark/50">{KIND_LABEL[l._d.kind] || l.Тип || '—'}</span>
+                    )}
+                    {l._d.product && <span className="text-[10px] font-black uppercase tracking-widest text-brand-dark/50">{l._d.product}</span>}
+                    {l._d.todo === 'code' && <span className="px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-widest bg-red-500 text-white">Нужно отправить код</span>}
+                    {l._d.kind === 'paid' && l._d.codesSent && <span className="px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-widest bg-brand-light text-brand-dark/70">Код отправлен {l._d.codesSentAt}</span>}
+                    {l._d.trial && <span className="text-[10px] font-black uppercase tracking-widest text-gray-400">проверка</span>}
                     <span className="text-[10px] text-gray-400">{l.Дата || ''}</span>
                   </div>
                   <div className="font-black text-brand-dark truncate">{l.Имя || '—'}</div>
@@ -371,16 +507,40 @@ export default function Admin() {
           >
             <div className="sticky top-0 bg-white border-b border-brand-light p-4 md:p-6 flex items-center justify-between z-10">
               <div>
-                <div className="text-[10px] font-black uppercase tracking-[0.3em] text-brand-accent">Заявка</div>
+                <div className="text-[10px] font-black uppercase tracking-[0.3em] text-brand-accent">
+                  {sd.kind === 'paid' ? 'Оплата' : sd.kind === 'unfinished' ? 'Незавершённая оплата' : sd.kind === 'freetest' ? 'Бесплатный тест' : 'Заявка'}
+                </div>
                 <div className="text-lg font-black uppercase italic tracking-tighter text-brand-dark">{selected.Имя || '—'}</div>
               </div>
               <button onClick={() => { setSelected(null); setEditingField(null); }} className="p-2 bg-brand-light hover:bg-gray-200 rounded-full">
                 <X size={20} />
               </button>
             </div>
-            <div className="p-4 md:p-6 space-y-4">
+            <div className="p-4 md:p-6 flex flex-col gap-4">
+              {/* Что это за строка и что с ней делать, простыми словами */}
+              {sd.kind === 'paid' && (
+                <div style={{ order: -2 }} className={`rounded-2xl p-4 text-sm font-medium leading-relaxed ${sd.todo ? 'bg-brand-yellow/40 text-brand-dark' : 'bg-brand-green/20 text-brand-dark'}`}>
+                  <div className="font-black">Оплачено: {sd.product}{sd.amount ? `, ${money(sd.amount)}` : ''}</div>
+                  {sd.trial ? 'Это проверочный платёж команды, делать ничего не нужно.'
+                    : sd.needsCodes
+                      ? (sd.codesSent ? `Код уже отправлен ${sd.codesSentAt}. Больше ничего делать не нужно.` : 'Код ещё не отправлен. Купите код Gallup и отправьте его кнопкой ниже.')
+                      : (sd.todo ? 'Коды для этого продукта не нужны. Свяжитесь с клиентом, согласуйте время и поменяйте статус на «В работе».' : 'Коды для этого продукта не нужны.')}
+                </div>
+              )}
+              {sd.kind === 'unfinished' && (
+                <div className="rounded-2xl p-4 text-sm font-medium leading-relaxed bg-brand-light text-brand-dark">
+                  <div className="font-black">Оплата не завершена: {sd.product}{sd.amount ? `, ${money(sd.amount)}` : ''}</div>
+                  Человек нажал «Перейти к оплате», но деньги не поступили. Коды отправлять не нужно. Можно написать ему и спросить, что помешало.
+                </div>
+              )}
+              {sd.kind === 'freetest' && (
+                <div className="rounded-2xl p-4 text-sm font-medium leading-relaxed bg-brand-light text-brand-dark">
+                  Человек прошёл бесплатный тест на сайте. Письмо с результатом ушло ему само, он ничего не покупал.
+                </div>
+              )}
+
               <FieldRow label="Дата" value={selected.Дата} />
-              <FieldRow label="Тип" value={selected.Тип} />
+              <FieldRow label="Тип" value={KIND_LABEL[sd.kind] || selected.Тип} />
               <FieldRow label="Контакт" value={selected.Контакт} />
               <FieldRow label="Источник" value={selected.Источник} />
 
@@ -439,15 +599,28 @@ export default function Admin() {
                 </div>
               )}
 
-              {/* Отправка кодов Gallup */}
-              <div className="pt-4 border-t border-brand-light">
+              {/* Отправка кодов Gallup. Главная кнопка только у оплаченного теста.
+                  У заявок и незавершённых оплат остаётся неброская ссылка на случай оплаты мимо сайта.
+                  У бесплатного теста и у оплаченных консультаций отправки кодов нет. */}
+              {(codesOpen || (sd.kind === 'paid' && sd.needsCodes && !sd.trial) || sd.kind === 'lead' || sd.kind === 'unfinished') && (
+              /* У оплаченного теста отправка кода стоит сразу под плашкой, у остальных внизу карточки */
+              <div style={sd.kind === 'paid' ? { order: -1 } : undefined} className={sd.kind === 'paid' ? '' : 'pt-4 border-t border-brand-light'}>
                 {!codesOpen ? (
-                  <button
-                    onClick={() => openCodesPanel(selected)}
-                    className="w-full flex items-center justify-center gap-2 py-3.5 bg-brand-dark hover:bg-brand-accent text-white rounded-xl font-black uppercase tracking-widest text-xs transition-colors"
-                  >
-                    <KeyRound size={14} /> Отправить коды Gallup
-                  </button>
+                  sd.kind === 'paid' ? (
+                    <button
+                      onClick={() => openCodesPanel(selected)}
+                      className={`w-full flex items-center justify-center gap-2 py-3.5 rounded-xl font-black uppercase tracking-widest text-xs transition-colors ${sd.codesSent ? 'bg-brand-light hover:bg-gray-200 text-brand-dark' : 'bg-brand-dark hover:bg-brand-accent text-white'}`}
+                    >
+                      <KeyRound size={14} /> {sd.codesSent ? 'Отправить код ещё раз' : 'Отправить код Gallup'}
+                    </button>
+                  ) : (
+                    <button
+                      onClick={() => openCodesPanel(selected)}
+                      className="w-full text-center text-xs font-bold text-gray-400 hover:text-brand-dark underline underline-offset-4 py-1"
+                    >
+                      Человек оплатил не через сайт? Отправить ему код вручную
+                    </button>
+                  )
                 ) : (
                   <div className="bg-brand-light rounded-2xl p-4 space-y-3">
                     <div className="flex items-center justify-between">
@@ -497,6 +670,7 @@ export default function Admin() {
                   </div>
                 )}
               </div>
+              )}
 
               <div className="pt-4 border-t border-brand-light flex gap-3">
                 <button
