@@ -4,7 +4,7 @@
 
 import { createHash } from 'crypto';
 import { connectLambda, getStore } from '@netlify/blobs';
-import { safeEqual } from '../lib/guard.js';
+import { safeEqual, TEAM_EMAIL, teamCopy } from '../lib/guard.js';
 
 const CRM_URL = 'https://script.google.com/macros/s/AKfycbzE4LCgMdmofkH4OxFyn56f5AJvaw7kCohL3pLi-beOdTq29gmBSBcaW7CXQw8Pncep/exec';
 
@@ -198,7 +198,9 @@ async function sendConfirmationEmail(email, name, amountRub, orderId, isSelfServ
   </table>
 </body>
 </html>`,
-      reply_to: 'strengthsacademy.ru@gmail.com'
+      reply_to: TEAM_EMAIL,
+        // Скрытая копия команде: видно, что и в каком виде ушло клиенту
+        ...teamCopy(email)
     })
   });
 }

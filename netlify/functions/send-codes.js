@@ -2,7 +2,7 @@
 // Защита: пароль админки проверяется через CRM (admin_verify) — единый источник истины.
 // Env vars: RESEND_API_KEY, FROM_EMAIL
 
-import { precheck, parseBody, json, clean, isEmail, tooMany } from '../lib/guard.js';
+import { precheck, parseBody, json, clean, isEmail, tooMany, TEAM_EMAIL, teamCopy } from '../lib/guard.js';
 
 const CRM_URL = 'https://script.google.com/macros/s/AKfycbzE4LCgMdmofkH4OxFyn56f5AJvaw7kCohL3pLi-beOdTq29gmBSBcaW7CXQw8Pncep/exec';
 
@@ -68,7 +68,9 @@ export const handler = async (event) => {
         to: [email],
         subject: 'Ваши коды доступа к тесту Gallup CliftonStrengths',
         html,
-        reply_to: 'strengthsacademy.ru@gmail.com'
+        reply_to: TEAM_EMAIL,
+        // Скрытая копия команде: видно, что и в каком виде ушло клиенту
+        ...teamCopy(email)
       })
     });
     const data = await resp.json().catch(() => ({}));

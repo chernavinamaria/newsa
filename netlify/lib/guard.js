@@ -160,3 +160,13 @@ export function safeEqual(a, b) {
   const hb = createHash('sha256').update(String(b)).digest();
   return timingSafeEqual(ha, hb);
 }
+
+// Почта команды: сюда приходят ответы клиентов и скрытые копии писем клиентам.
+export const TEAM_EMAIL = 'strengthsacademy.ru@gmail.com';
+
+// Скрытая копия письма клиенту для команды: в ящике остаётся точная копия того, что ушло,
+// и видно, что письмо отправлено. Клиент адрес копии не видит. Если письмо и так идёт
+// на почту команды (проверка), копию не добавляем.
+export function teamCopy(to) {
+  return String(to || '').trim().toLowerCase() === TEAM_EMAIL ? {} : { bcc: [TEAM_EMAIL] };
+}
